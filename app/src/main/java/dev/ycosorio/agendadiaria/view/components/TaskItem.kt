@@ -33,7 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.ycosorio.agendadiaria.data.Task
+import dev.ycosorio.agendadiaria.data.local.entity.Task
 
 /**
  * Un Composable que muestra un único elemento de tarea en una tarjeta elevada.

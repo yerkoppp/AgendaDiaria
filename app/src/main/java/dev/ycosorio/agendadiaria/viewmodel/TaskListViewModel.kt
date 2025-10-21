@@ -2,22 +2,53 @@ package dev.ycosorio.agendadiaria.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dev.ycosorio.agendadiaria.data.Task
+import dev.ycosorio.agendadiaria.data.local.entity.Task
+import dev.ycosorio.agendadiaria.data.local.repository.TaskRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-class TaskListViewModel : ViewModel(){
+class TaskListViewModel(
+    private val taskRepository: TaskRepository? = null
+) : ViewModel(){
 
-    private val _uiState = MutableStateFlow(TaskListUiState())
-    val uiState: StateFlow<TaskListUiState> = _uiState
+    private val _uiStateOnlyFields = MutableStateFlow(TaskListUiState())
+
+    // --- SECCIÓN DEL ESTADO (TaskList) ---
+    private val taskListFlow: StateFlow<List<Task>> = taskRepository?.getAllTasks()
+        ?.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+        ?: MutableStateFlow(emptyList())
+
+    // --- ESTADO COMBINADO (Lo que la UI observará) ---
+    // Combinamos el Flow de la BD con el Flow de los campos de texto
+    val uiState: StateFlow<TaskListUiState> = combine(
+        taskListFlow,
+        _uiStateOnlyFields
+    ) { tasks, fieldsState ->
+        fieldsState.copy( // Toma el estado de los campos
+            taskList = tasks, // Y le añade la lista de la BD
+            isLoading = false // Asumimos que la carga terminó
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = TaskListUiState(isLoading = true) // Inicia cargando
+    )
+
 
     // Canal para enviar mensajes de confirmación (Snackbar) ---
     private val _snackbarMessage = MutableSharedFlow<String>()
@@ -26,75 +57,44 @@ class TaskListViewModel : ViewModel(){
     // Bandera para controlar que la carga inicial se haga solo una vez ---
     private var isInitialDataLoaded = false
 
-    /**
-     * Simula la carga de tareas iniciales. Gracias a la bandera 'isInitialDataLoaded',
-     * este código solo se ejecutará una vez durante el ciclo de vida del ViewModel.
-     */
-    fun loadInitialTasks() {
-        if (isInitialDataLoaded) return // Si ya se cargó, no hacer nada
-
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            delay(2000) // La espera de 2 segundos
-            val sampleTasks = listOf(
-                Task(name = "Pasear al perro", description = "Dar una vuelta a la manzana.", date = "15/10/2025", time = "08:00", isCompleted = true),
-                Task(name = "Reunión de proyecto", description = "Revisar avances del sprint.", date = "15/10/2025", time = "10:30")
-            )
-            _uiState.update { it.copy(taskList = sampleTasks, isLoading = false) }
-            isInitialDataLoaded = true // Marcamos que la carga inicial ya se completó
-        }
-    }
-
     fun updateNewTaskName(newName: String, ){
-        _uiState.update { currentState ->
+        _uiStateOnlyFields.update { currentState ->
             currentState.copy(newTaskName = newName)
         }
     }
 
     fun updateNewTaskDescription(newDescription: String, ){
-        _uiState.update { currentState ->
+        _uiStateOnlyFields.update { currentState ->
             currentState.copy(newTaskDescription = newDescription)
         }
     }
 
     fun updateNewTaskDate(newDate: String){
-        _uiState.update { currentState ->
+        _uiStateOnlyFields.update { currentState ->
             currentState.copy(newTaskDate = newDate)
         }
     }
 
     fun updateNewTaskTime(newTime: String){
-        _uiState.update { currentState ->
+        _uiStateOnlyFields.update { currentState ->
             currentState.copy(newTaskTime = newTime)
         }
     }
 
     fun updateNewTaskDate(taskToUpdate: Task, newDate: String){
-        _uiState.update { currentState ->
-            val updatedTaskList = currentState.taskList.map{ existingTask ->
-                if(existingTask.id == taskToUpdate.id){
-                    existingTask.copy(date = newDate)
-                } else existingTask
-            }
-            currentState.copy(taskList = updatedTaskList)
+        viewModelScope.launch {
+            taskRepository?.updateTask(taskToUpdate.copy(date = newDate))
         }
     }
 
     fun updateNewTaskTime(taskToUpdate: Task, newTime: String){
-        _uiState.update { currentState ->
-            val updatedTaskList = currentState.taskList.map{ existingTask ->
-                if(existingTask.id == taskToUpdate.id){
-                    existingTask.copy(time = newTime)
-                } else {
-                    existingTask
-                }
-            }
-            currentState.copy(taskList = updatedTaskList)
+        viewModelScope.launch {
+            taskRepository?.updateTask(taskToUpdate.copy(time = newTime))
         }
     }
 
     fun saveTask(){
-        _uiState.update { currentState ->
+        _uiStateOnlyFields.update { currentState ->
             // Usamos la scope function 'let' para ejecutar el bloque solo si el nombre no está en blanco.
             currentState.newTaskName.trim().takeIf { it.isNotBlank() }?.let { name ->
                 val newTask = Task (
@@ -104,11 +104,11 @@ class TaskListViewModel : ViewModel(){
                     time = currentState.newTaskTime,
                     description = currentState.newTaskDescription
                 )
-
-                val updatedTaskList = listOf(newTask) + currentState.taskList
-
+                viewModelScope.launch {
+                    taskRepository?.addTask(newTask)
+                }
                 return@update currentState.copy(
-                    taskList = updatedTaskList,
+                    //taskList = updatedTaskList,
                     snackbarMessage = "¡Tarea '${name}' guardada!", // <-- CAMBIO: Se establece el mensaje
                     newTaskName = "",
                     newTaskDescription = "",
@@ -119,34 +119,29 @@ class TaskListViewModel : ViewModel(){
             }
             currentState
         }
+
+
     }
 
     /**
      * Avisa al ViewModel que el mensaje del Snackbar ya fue mostrado.
      */
     fun snackbarMessageShown() {
-        _uiState.update { it.copy(snackbarMessage = null) }
+        _uiStateOnlyFields.update { it.copy(snackbarMessage = null) }
     }
 
     fun removeTask(task: Task){
-        _uiState.update { currentState ->
-            val updatedTaskList = currentState.taskList.filter { it.id != task.id }
-            currentState.copy(taskList = updatedTaskList)
-
+        viewModelScope.launch {
+            taskRepository?.deleteTaskById(task.id)
         }
+
     }
 
     fun toggleTaskCompletion(task: Task){
-        _uiState.update { currentState ->
-            val updatedTaskList = currentState.taskList.map {existingTask ->
-                if (existingTask.id == task.id){
-                    existingTask.copy(isCompleted = !existingTask.isCompleted)
-                } else {
-                    existingTask
-                }
-            }
-            currentState.copy(taskList = updatedTaskList)
-        }
+       viewModelScope.launch {
+           val updateTask = task.copy(isCompleted = !task.isCompleted)
+           taskRepository?.updateTask(updateTask)
+       }
     }
 
 }

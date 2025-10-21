@@ -2,12 +2,16 @@ package dev.ycosorio.agendadiaria.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import dev.ycosorio.agendadiaria.data.local.TaskDatabase
+import dev.ycosorio.agendadiaria.data.local.repository.TaskRepository
 import dev.ycosorio.agendadiaria.view.screens.AddTaskScreen
 import dev.ycosorio.agendadiaria.view.screens.DetailsScreen
 import dev.ycosorio.agendadiaria.view.screens.HomeScreen
@@ -18,7 +22,17 @@ import dev.ycosorio.agendadiaria.data.toDetails
 @Composable
 fun AppNavigation(){
     val navController = rememberNavController()
-    val taskListViewModel: TaskListViewModel = viewModel()
+    // 3. Obtenemos el contexto
+    val context = LocalContext.current.applicationContext
+
+    // 4. Creamos las instancias reales
+    // Usamos 'remember' para que no se re-creen en cada recomposición
+    val database = remember { TaskDatabase.getDatabase(context) }
+    val repository = remember { TaskRepository(database.taskDao()) }
+
+    val taskListViewModel: TaskListViewModel = viewModel {
+        TaskListViewModel(taskRepository = repository) // <-- el repo real
+    }
 
     NavHost(navController = navController, startDestination = Home){
         composable<Home>{

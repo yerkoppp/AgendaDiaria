@@ -34,11 +34,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.ycosorio.agendadiaria.data.Task
+import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.ycosorio.agendadiaria.data.local.TaskDatabase
+import dev.ycosorio.agendadiaria.data.local.entity.Task
+import dev.ycosorio.agendadiaria.data.local.repository.TaskRepository
 import dev.ycosorio.agendadiaria.view.components.SwipeToDeleteContainer
 import dev.ycosorio.agendadiaria.view.components.TaskItem
 import dev.ycosorio.agendadiaria.viewmodel.TaskListViewModel
@@ -67,11 +71,6 @@ fun TaskListScreen(
     navigateToDetails: (Task) -> Unit = {}
 ) {
     val uiState by taskListViewModel.uiState.collectAsStateWithLifecycle()
-
-    // --- Efecto para cargar los datos iniciales ---
-    LaunchedEffect(key1 = true) {
-        taskListViewModel.loadInitialTasks()
-    }
 
     Scaffold(
         topBar = {
