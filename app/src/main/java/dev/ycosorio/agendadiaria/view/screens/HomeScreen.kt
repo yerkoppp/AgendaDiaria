@@ -18,6 +18,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,20 +28,33 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ycosorio.agendadiaria.R
+import dev.ycosorio.agendadiaria.viewmodel.TaskListViewModel
 
 /**
  * La pantalla de bienvenida de la aplicación.
  *
- * Sirve como punto de entrada, presentando el logo de la aplicación y un botón
- * de llamada a la acción claro para que el usuario comience a añadir tareas.
- *
- * @param navigateToAddTask Lambda para manejar el evento de navegación hacia la pantalla de creación de tareas.
+ * @param taskListViewModel La instancia del ViewModel. // 💡 Nuevo
+ * @param navigateToTaskList Lambda para manejar el evento de navegación hacia la lista.
+ * @param navigateToAddTask Lambda para manejar la navegación directa a la pantalla de añadir tarea. // 💡 Nuevo
  */
 @Composable
 fun HomeScreen(
+    taskListViewModel: TaskListViewModel, // 💡 Agregado
+    navigateToTaskList: () -> Unit,
     navigateToAddTask: () -> Unit
 ) {
+
+    val hasDraft by taskListViewModel.hasDraft.collectAsStateWithLifecycle()
+
+    LaunchedEffect(hasDraft) {
+        if (hasDraft) {
+            // Redirigir si el ViewModel cargó datos del borrador
+            navigateToAddTask()
+        }
+    }
+
     Scaffold { innerPadding ->
         Column(
             modifier = Modifier
@@ -85,7 +100,7 @@ fun HomeScreen(
 
             // --- BOTÓN DE ACCIÓN PRINCIPAL ---
             Button(
-                onClick = navigateToAddTask,
+                onClick = navigateToTaskList,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp),
