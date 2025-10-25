@@ -31,4 +31,7 @@ interface TaskDao {
 
     @Query("SELECT COUNT(*) FROM tasks")
     suspend fun getTasksCount(): Int
+
+    @Query("SELECT * FROM tasks ORDER BY timestamp DESC LIMIT 1")
+    suspend fun getLatestSession(): Task?
 }

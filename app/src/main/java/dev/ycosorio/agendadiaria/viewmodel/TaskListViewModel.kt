@@ -1,16 +1,21 @@
 package dev.ycosorio.agendadiaria.viewmodel
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.ycosorio.agendadiaria.data.local.entity.Task
 import dev.ycosorio.agendadiaria.data.local.repository.TaskRepository
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -20,7 +25,14 @@ import java.time.format.DateTimeFormatter
 
 class TaskListViewModel(
     private val taskRepository: TaskRepository? = null
-) : ViewModel(){
+) : ViewModel(), LifecycleEventObserver{
+
+    companion object{
+        private const val DRAFT_ID = "DRAFT_SESSION"
+    }
+
+    private val _hasDraft = MutableStateFlow(false)
+    val hasDraft: StateFlow<Boolean> = _hasDraft.asStateFlow()
 
     private val _uiStateOnlyFields = MutableStateFlow(TaskListUiState())
 
@@ -49,63 +61,98 @@ class TaskListViewModel(
         initialValue = TaskListUiState(isLoading = true) // Inicia cargando
     )
 
+    //Estado de la app
+    private val _uiStateIsRunning = MutableStateFlow(false)
+    val uiStateIsRunning: StateFlow<Boolean> = _uiStateIsRunning.asStateFlow()
 
+    var appJob: Job? = null
     // Canal para enviar mensajes de confirmación (Snackbar) ---
     private val _snackbarMessage = MutableSharedFlow<String>()
     val snackbarMessage: SharedFlow<String> = _snackbarMessage.asSharedFlow()
 
-    // Bandera para controlar que la carga inicial se haga solo una vez ---
-    private var isInitialDataLoaded = false
+    init {
+        // Observa el ciclo de vida de toda la app
+        ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
-    fun updateNewTaskName(newName: String, ){
+        // Carga el último estado
+        appJob = viewModelScope.launch {
+            val lastSession = taskRepository?.getLastSession()
+            if (lastSession != null && lastSession.id == DRAFT_ID) {
+                _hasDraft.value = true
+                _uiStateOnlyFields.update {
+                    it.copy(
+                        newTaskName = lastSession.name,
+                        newTaskDescription = lastSession.description,
+                        newTaskDate = lastSession.date,
+                        newTaskTime = lastSession.time
+                    )
+                }
+               // _uiStateIsRunning.value = true
+            }
+        }
+    }
+
+
+    fun updateNewTaskName(newName: String, ) {
         _uiStateOnlyFields.update { currentState ->
             currentState.copy(newTaskName = newName)
         }
+        saveDraftIfRunning()
     }
 
-    fun updateNewTaskDescription(newDescription: String, ){
+    fun updateNewTaskDescription(newDescription: String, ) {
         _uiStateOnlyFields.update { currentState ->
             currentState.copy(newTaskDescription = newDescription)
         }
+        saveDraftIfRunning()
     }
 
-    fun updateNewTaskDate(newDate: String){
+    fun updateNewTaskDate(newDate: String) {
         _uiStateOnlyFields.update { currentState ->
             currentState.copy(newTaskDate = newDate)
         }
+        saveDraftIfRunning()
     }
 
-    fun updateNewTaskTime(newTime: String){
+    fun updateNewTaskTime(newTime: String) {
         _uiStateOnlyFields.update { currentState ->
             currentState.copy(newTaskTime = newTime)
         }
+        saveDraftIfRunning()
     }
 
-    fun updateNewTaskDate(taskToUpdate: Task, newDate: String){
+    fun updateNewTaskDate(taskToUpdate: Task, newDate: String) {
         viewModelScope.launch {
             taskRepository?.updateTask(taskToUpdate.copy(date = newDate))
         }
+        saveDraftIfRunning()
     }
 
-    fun updateNewTaskTime(taskToUpdate: Task, newTime: String){
+    fun updateNewTaskTime(taskToUpdate: Task, newTime: String) {
         viewModelScope.launch {
             taskRepository?.updateTask(taskToUpdate.copy(time = newTime))
         }
+        saveDraftIfRunning()
     }
 
-    fun saveTask(){
+    fun saveTask() {
         _uiStateOnlyFields.update { currentState ->
             // Usamos la scope function 'let' para ejecutar el bloque solo si el nombre no está en blanco.
             currentState.newTaskName.trim().takeIf { it.isNotBlank() }?.let { name ->
-                val newTask = Task (
+                val newTask = Task(
                     name = name,
                     isCompleted = currentState.newTaskIsCompleted,
                     date = currentState.newTaskDate,
                     time = currentState.newTaskTime,
-                    description = currentState.newTaskDescription
+                    description = currentState.newTaskDescription,
+                    timestamp = System.currentTimeMillis()
                 )
+
                 viewModelScope.launch {
                     taskRepository?.addTask(newTask)
+                    taskRepository?.deleteDraftSession()
+                    _hasDraft.value = false
+                    _uiStateIsRunning.value = false
                 }
                 return@update currentState.copy(
                     //taskList = updatedTaskList,
@@ -113,8 +160,10 @@ class TaskListViewModel(
                     newTaskName = "",
                     newTaskDescription = "",
                     newTaskIsCompleted = false,
-                    newTaskDate = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
-                    newTaskTime = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+                    newTaskDate = LocalDateTime.now()
+                        .format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
+                    newTaskTime = LocalDateTime.now()
+                        .format(DateTimeFormatter.ofPattern("HH:mm"))
                 )
             }
             currentState
@@ -130,21 +179,87 @@ class TaskListViewModel(
         _uiStateOnlyFields.update { it.copy(snackbarMessage = null) }
     }
 
-    fun removeTask(task: Task){
+    fun removeTask(task: Task) {
         viewModelScope.launch {
             taskRepository?.deleteTaskById(task.id)
         }
 
     }
 
-    fun toggleTaskCompletion(task: Task){
-       viewModelScope.launch {
-           val updateTask = task.copy(isCompleted = !task.isCompleted)
-           taskRepository?.updateTask(updateTask)
-       }
+    fun toggleTaskCompletion(task: Task) {
+        viewModelScope.launch {
+            val updateTask = task.copy(isCompleted = !task.isCompleted)
+            taskRepository?.updateTask(updateTask)
+        }
     }
 
+    private fun saveSession(task: Task) {
+        viewModelScope.launch {
+            taskRepository?.saveSession(task.copy(id = DRAFT_ID))
+        }
+    }
+
+    fun saveDraftNow() {
+        saveSession(createDraftFromCurrentState())
+    }
+    fun activateRunning() {
+        _uiStateIsRunning.value = true
+    }
+    private fun pauseForBackground() {
+        _uiStateIsRunning.value = false
+        appJob?.cancel()
+        saveSession(createDraftFromCurrentState())
+
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        appJob?.cancel()
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(this)
+
+    }
+
+    override fun onStateChanged(
+        source: LifecycleOwner,
+        event: Lifecycle.Event
+    ) {
+        when (event) {
+            Lifecycle.Event.ON_STOP -> {
+                // La app va a segundo plano
+                if (_uiStateIsRunning.value) {
+                    // Pausamos la escritura
+                    pauseForBackground()
+                }
+            }
+
+            Lifecycle.Event.ON_RESUME -> {
+
+            }
+
+            else -> {} // Ignorar otros eventos (ON_CREATE, ON_START, etc.)
+        }
+    }
+
+    private fun createDraftFromCurrentState(): Task {
+        val currentState = _uiStateOnlyFields.value
+        return Task(
+            id = DRAFT_ID,
+            name = currentState.newTaskName,
+            isCompleted = currentState.newTaskIsCompleted,
+            date = currentState.newTaskDate,
+            time = currentState.newTaskTime,
+            description = currentState.newTaskDescription,
+            timestamp = System.currentTimeMillis()
+        )
+    }
+
+    private fun saveDraftIfRunning() {
+        if (_uiStateIsRunning.value) {
+            saveSession(createDraftFromCurrentState())
+        }
+    }
 }
+
 data class TaskListUiState(
     val taskList: List<Task> = emptyList(),
     val snackbarMessage: String? = null,

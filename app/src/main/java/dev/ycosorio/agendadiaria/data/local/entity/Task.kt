@@ -12,6 +12,8 @@ data class Task (
     val isCompleted: Boolean = false,
     val date: String,
     val time: String,
-    val description: String
+    val description: String,
+    val timestamp: Long
+
 )
 

@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ycosorio.agendadiaria.view.components.CustomDatePickerDialog
 import dev.ycosorio.agendadiaria.view.components.CustomTimePickerDialog
 import dev.ycosorio.agendadiaria.viewmodel.TaskListUiState
@@ -66,13 +67,21 @@ import dev.ycosorio.agendadiaria.viewmodel.TaskListViewModel
 @Composable
 fun AddTaskScreen(
     taskListViewModel: TaskListViewModel,
-    uiState: TaskListUiState,
     onNavigateBack: () -> Unit,
     navigateToTaskList: () -> Unit = {},
 ) {
     var showDatePickerDialog by remember { mutableStateOf(false) }
     var showTimePickerDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val uiState by taskListViewModel.uiState.collectAsStateWithLifecycle()
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        taskListViewModel.activateRunning()
+        onDispose {
+            taskListViewModel.saveDraftNow()
+        }
+    }
 
     // Efecto para escuchar y mostrar los mensajes de confirmación del ViewModel
     LaunchedEffect(uiState.snackbarMessage) {
