@@ -37,8 +37,8 @@ fun AppNavigation(){
     NavHost(navController = navController, startDestination = Home){
         composable<Home>{
             HomeScreen(
-                taskListViewModel = taskListViewModel, // 💡 MODIFICADO: Pasar el ViewModel
-                navigateToTaskList = { navController.navigate(TaskList) }, // El botón seguirá yendo a la lista
+                taskListViewModel = taskListViewModel,
+                navigateToTaskList = { navController.navigate(TaskList) },
                 navigateToAddTask = { navController.navigate(AddTask) }
             )
         }

@@ -77,17 +77,21 @@ class TaskListViewModel(
         // Carga el último estado
         appJob = viewModelScope.launch {
             val lastSession = taskRepository?.getLastSession()
-            if (lastSession != null && lastSession.id == DRAFT_ID) {
+            if (lastSession != null &&
+                lastSession.id == DRAFT_ID &&
+                lastSession.name.isNotBlank()) {
                 _hasDraft.value = true
                 _uiStateOnlyFields.update {
                     it.copy(
                         newTaskName = lastSession.name,
                         newTaskDescription = lastSession.description,
-                        newTaskDate = lastSession.date,
-                        newTaskTime = lastSession.time
+
                     )
                 }
                // _uiStateIsRunning.value = true
+            } else {
+                // Si no hay borrador válido, asegurarse de eliminarlo
+                taskRepository?.deleteDraftSession()
             }
         }
     }
@@ -149,8 +153,8 @@ class TaskListViewModel(
                 )
 
                 viewModelScope.launch {
-                    taskRepository?.addTask(newTask)
                     taskRepository?.deleteDraftSession()
+                    taskRepository?.addTask(newTask)
                     _hasDraft.value = false
                     _uiStateIsRunning.value = false
                 }

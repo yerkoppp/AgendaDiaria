@@ -1,5 +1,6 @@
 package dev.ycosorio.agendadiaria.view.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,7 +74,6 @@ fun AddTaskScreen(
 ) {
     var showDatePickerDialog by remember { mutableStateOf(false) }
     var showTimePickerDialog by remember { mutableStateOf(false) }
-    val snackbarHostState = remember { SnackbarHostState() }
 
     val uiState by taskListViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -83,14 +84,13 @@ fun AddTaskScreen(
         }
     }
 
+    val context = LocalContext.current
+
     // Efecto para escuchar y mostrar los mensajes de confirmación del ViewModel
     LaunchedEffect(uiState.snackbarMessage) {
         uiState.snackbarMessage?.let { message ->
 
-            snackbarHostState.showSnackbar(
-                message = message,
-                duration = SnackbarDuration.Short
-            )
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             taskListViewModel.snackbarMessageShown()
         }
     }
@@ -124,18 +124,6 @@ fun AddTaskScreen(
                     navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
                 )
             )
-        },
-        snackbarHost = {
-            SnackbarHost(hostState = snackbarHostState){ data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = MaterialTheme.colorScheme.onTertiary,
-                    contentColor = MaterialTheme.colorScheme.onSecondary,
-                    actionColor = MaterialTheme.colorScheme.primary,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
         },
         floatingActionButton = {
             FloatingActionButton(
